@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
   SAP CPI / Integration Suite compatible XSLT Mapping
-  - XSLT 1.0 (Saxon / CPI XSLT Mapping step)
+  - XSLT 2.0 (Saxon-HE / CPI XSLT Mapping step)
   - Well-formed namespace declarations (required for iFlow import)
   - Multimapping structure: Messages / Message1 / Message2 / Message3
 
@@ -10,31 +10,35 @@
   2. Add an "XSLT Mapping" step (or Mapping > XSLT Mapping)
   3. Upload this .xsl file as the stylesheet resource
   4. Ensure incoming payload uses the SplitAndMerge Messages envelope
+  5. In the XSLT Mapping step, set stylesheet version / engine to XSLT 2.0 if prompted
 -->
-<xsl:stylesheet version="1.0"
+<xsl:stylesheet version="2.0"
   xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+  xmlns:xs="http://www.w3.org/2001/XMLSchema"
   xmlns:a="http://sap.com/xi/XI/SplitAndMerge"
   xmlns:b="http://wolterskluwer.com/salesforce/wk_generic_services/customer_export"
   xmlns:c="urn:sap-com:document:sap:rfc:functions"
-  exclude-result-prefixes="xsl c">
+  exclude-result-prefixes="xsl xs c">
 
   <xsl:output method="xml" encoding="UTF-8" indent="yes" omit-xml-declaration="no"/>
+
+  <!-- XPath 2.0 sequence for named-account sales groups -->
+  <xsl:variable name="VKGRP_SF_LIST" as="xs:string+"
+    select="('N01','N02','N03','N04','N05','N06','N07','N08','N09','N10','N11')"/>
 
   <!-- Sold-to (Z001) with sales groups N01-N11 that already have Salesforce ID (ZNLSF) -->
   <xsl:variable name="BU_GROUP_Z001_VKGRP_SF"
     select="a:Messages/a:Message1/c:ZWK_INT_SD_READ_CUSTOMER.Response/ET_CUSTOMER/item[
-      (BU_GROUP = 'Z001')
-      and (VKGRP = 'N01' or VKGRP = 'N02' or VKGRP = 'N03' or VKGRP = 'N04' or VKGRP = 'N05'
-        or VKGRP = 'N06' or VKGRP = 'N07' or VKGRP = 'N08' or VKGRP = 'N09' or VKGRP = 'N10' or VKGRP = 'N11')
-      and (IDENTIFICATIONS/item/IDENTIFICATIONCATEGORY = 'ZNLSF')
+      BU_GROUP = 'Z001'
+      and VKGRP = $VKGRP_SF_LIST
+      and IDENTIFICATIONS/item/IDENTIFICATIONCATEGORY = 'ZNLSF'
     ]"/>
 
   <!-- Sold-to (Z001) with sales groups N01-N11 without Salesforce ID -->
   <xsl:variable name="BU_GROUP_Z001_VKGRP_not_SF"
     select="a:Messages/a:Message1/c:ZWK_INT_SD_READ_CUSTOMER.Response/ET_CUSTOMER/item[
-      (BU_GROUP = 'Z001')
-      and (VKGRP = 'N01' or VKGRP = 'N02' or VKGRP = 'N03' or VKGRP = 'N04' or VKGRP = 'N05'
-        or VKGRP = 'N06' or VKGRP = 'N07' or VKGRP = 'N08' or VKGRP = 'N09' or VKGRP = 'N10' or VKGRP = 'N11')
+      BU_GROUP = 'Z001'
+      and VKGRP = $VKGRP_SF_LIST
       and not(IDENTIFICATIONS/item/IDENTIFICATIONCATEGORY = 'ZNLSF')
     ]"/>
 
@@ -42,7 +46,7 @@
     <a:Messages>
       <!-- Message1: customers WITH Salesforce ID -->
       <a:Message1>
-        <xsl:if test="count($BU_GROUP_Z001_VKGRP_SF) &gt; 0">
+        <xsl:if test="exists($BU_GROUP_Z001_VKGRP_SF)">
           <b:MT_CUSTOMER_EXPORT_SF_ID>
             <HEADER>
               <b:Account_name>"Account_name"</b:Account_name>
@@ -86,9 +90,9 @@
               <b:Commercial_Owner_name>"Commercial_Owner_name"</b:Commercial_Owner_name>
             </HEADER>
             <xsl:for-each select="$BU_GROUP_Z001_VKGRP_SF">
-              <xsl:variable name="salesforceID"
-                select="IDENTIFICATIONS/item[IDENTIFICATIONCATEGORY = 'ZNLSF']/IDENTIFICATIONNUMBER"/>
-              <xsl:if test="string-length($salesforceID) &gt; 0">
+              <xsl:variable name="salesforceID" as="xs:string"
+                select="string(IDENTIFICATIONS/item[IDENTIFICATIONCATEGORY = 'ZNLSF']/IDENTIFICATIONNUMBER)"/>
+              <xsl:if test="string-length(normalize-space($salesforceID)) &gt; 0">
                 <DETAILS>
                   <xsl:call-template name="mapCustomerDetails">
                     <xsl:with-param name="salesforceID" select="$salesforceID"/>
@@ -103,7 +107,7 @@
 
       <!-- Message2: customers WITHOUT Salesforce ID -->
       <a:Message2>
-        <xsl:if test="count($BU_GROUP_Z001_VKGRP_not_SF) &gt; 0">
+        <xsl:if test="exists($BU_GROUP_Z001_VKGRP_not_SF)">
           <b:MT_CUSTOMER_EXPORT>
             <HEADER>
               <b:Account_name>"Account_name"</b:Account_name>
@@ -160,7 +164,7 @@
 
       <!-- Message3: Commercial owners (ZZMX) -->
       <a:Message3>
-        <xsl:if test="count(a:Messages/a:Message1/c:ZWK_INT_SD_READ_CUSTOMER.Response/ET_CUSTOMER/item[BU_GROUP = 'ZZMX']) &gt; 0">
+        <xsl:if test="exists(a:Messages/a:Message1/c:ZWK_INT_SD_READ_CUSTOMER.Response/ET_CUSTOMER/item[BU_GROUP = 'ZZMX'])">
           <b:MT_COMMERCIAL_EXPORT>
             <HEADER>
               <b:Commercial_Owner_ID>"Commercial_Owner_ID"</b:Commercial_Owner_ID>
@@ -178,7 +182,7 @@
                 </b:Commercial_Owner_ID>
                 <b:Commercial_Owner_name>
                   <xsl:choose>
-                    <xsl:when test="string-length(concat(NAME_FIRST, NAME_LAST)) &gt; 0">
+                    <xsl:when test="string-length(normalize-space(string-join((NAME_FIRST, NAME_LAST), ' '))) &gt; 0">
                       <xsl:value-of select="concat('&quot;', NAME_FIRST, ' ', NAME_LAST, '&quot;')"/>
                     </xsl:when>
                     <xsl:otherwise>""</xsl:otherwise>
@@ -194,8 +198,8 @@
 
   <!-- Shared field mapping for SF and non-SF customer DETAIL rows -->
   <xsl:template name="mapCustomerDetails">
-    <xsl:param name="salesforceID"/>
-    <xsl:param name="hasSalesforceID" select="false()"/>
+    <xsl:param name="salesforceID" as="xs:string"/>
+    <xsl:param name="hasSalesforceID" as="xs:boolean" select="false()"/>
 
     <b:Account_name>
       <xsl:choose>
